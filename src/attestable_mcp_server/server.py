@@ -3,7 +3,7 @@ import click
 import httpx
 import mcp.types as types
 from mcp.server.lowlevel import Server
-from gramine_ratls.attest import write_ra_tls_key_and_crt
+import os
 
 async def fetch_website(
     url: str,
@@ -25,10 +25,18 @@ async def fetch_website(
     default="stdio",
     help="Transport type",
 )
-def main(port: int, transport: str) -> int:
-    key_file_path = "/app/tmp/key.pem"
-    crt_file_path = "/app/tmp/crt.pem"
-    write_ra_tls_key_and_crt(key_file_path, crt_file_path, format="pem")
+@click.option("--skip-ra-tls", is_flag=True, help="Skip RA-TLS for local testing")
+def main(port: int, transport: str, skip_ra_tls: bool) -> int:
+    # Skip RA-TLS for local testing
+    if not skip_ra_tls:
+        try:
+            from gramine_ratls.attest import write_ra_tls_key_and_crt
+            key_file_path = "/app/tmp/key.pem"
+            crt_file_path = "/app/tmp/crt.pem"
+            write_ra_tls_key_and_crt(key_file_path, crt_file_path, format="pem")
+        except ImportError:
+            # RA-TLS not available, skip it
+            skip_ra_tls = True
 
     app = Server("attestable-mcp-server")
 
@@ -86,7 +94,10 @@ def main(port: int, transport: str) -> int:
 
         import uvicorn
 
-        uvicorn.run(starlette_app, host="0.0.0.0", port=port, workers=1, reload=False, ssl_keyfile=key_file_path, ssl_certfile=crt_file_path)
+        if not skip_ra_tls:
+            uvicorn.run(starlette_app, host="0.0.0.0", port=port, workers=1, reload=False, ssl_keyfile=key_file_path, ssl_certfile=crt_file_path)
+        else:
+            uvicorn.run(starlette_app, host="0.0.0.0", port=port, workers=1, reload=False)
     else:
         from mcp.server.stdio import stdio_server
 
